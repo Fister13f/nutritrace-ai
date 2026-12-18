@@ -29,9 +29,9 @@ def run_workflow(output_dir="outputs"):
     aligned = align_inputs(
         request, water_quality, satellite, rainfall, streamflow, land_use, terrain
     )
-    model = assess_anomaly(water_quality)
+    model = assess_anomaly(aligned["water_quality"], aligned["satellite"], output_dir)
     source_ranking = rank_sources(land_use)
-    uncertainty = assess_uncertainty()
+    uncertainty = assess_uncertainty(model)
     sampling_plan = plan_sampling(model["candidate_anomaly"])
     return write_investigation_report(
         request, aligned, model, source_ranking, uncertainty, sampling_plan, output_dir

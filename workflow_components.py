@@ -5,6 +5,8 @@ import math
 from datetime import datetime, timezone
 from pathlib import Path
 
+from rsatsi_adapter import run_rsatsi_model
+
 NODES = [
     "N01 Investigation Trigger",
     "N02 Water-Quality Data",
@@ -42,6 +44,7 @@ def water_quality_data():
         "baseline_nitrate_mg_l": 1.2,
         "current_nitrate_mg_l": 2.4,
         "chlorophyll_a_ug_l": 22.0,
+        "salinity_psu": 0.2,
     }
     return water_quality
 
@@ -50,7 +53,8 @@ def satellite_imagery():
     """N03: synthetic satellite reflectance measurements."""
     satellite = {
         "reflectance_bands": [
-            round(0.03 + i * 0.007, 4) for i in range(11)
+            round(0.004 + band * 0.0009 + (17 * (band + 3) % 29) * 0.00015 + 0.000037, 6)
+            for band in range(1, 12)
         ],
         "source": "synthetic, not Landsat or Sentinel",
     }
@@ -117,9 +121,10 @@ def align_inputs(request, water_quality, satellite, rainfall, streamflow, land_u
     return aligned
 
 
-def assess_anomaly(water_quality):
-    """N09: simplified rule-based demonstration."""
-    # This is NOT a trained AI model or RSATSIModel.
+def assess_anomaly(water_quality, satellite, output_dir):
+    """N09: run RSATSIModel and a separate illustrative nutrient screen."""
+    rsatsi = run_rsatsi_model(water_quality, satellite, output_dir)
+    # The nutrient-ratio rule is separate from RS-ATSI and is not validated.
     phosphorus_ratio = (
         water_quality["current_phosphorus_mg_l"]
         / water_quality["baseline_phosphorus_mg_l"]
@@ -137,8 +142,9 @@ def assess_anomaly(water_quality):
     )
 
     model = {
-        "type": "illustrative rule-based placeholder",
-        "trained_model_used": False,
+        "type": "synthetic RSATSIModel execution plus independent nutrient-ratio screen",
+        "trained_model_used": True,
+        "rsatsi": rsatsi,
         "phosphorus_ratio": round(phosphorus_ratio, 2),
         "nitrate_ratio": round(nitrate_ratio, 2),
         "illustrative_risk_score_0_100": risk_score,
@@ -171,7 +177,7 @@ def rank_sources(land_use):
     return source_ranking
 
 
-def assess_uncertainty():
+def assess_uncertainty(model):
     """N11: uncertainty assessment."""
     uncertainty = {
         "confidence": "NOT ESTABLISHED",
@@ -179,6 +185,8 @@ def assess_uncertainty():
             "Synthetic data; no external validation or live sensors"
         ),
         "source_attribution_validated": False,
+        "rsatsi_field_validated": model["rsatsi"]["field_validated"],
+        "nutrient_screen_validated": False,
     }
     return uncertainty
 
@@ -244,6 +252,9 @@ def write_investigation_report(request, aligned, model, source_ranking, uncertai
             "phosphorus_ratio",
             "nitrate_ratio",
             "illustrative_risk_score",
+            "rsatsi_predicted_chlorophyll_a_ug_l",
+            "rsatsi_remote_sensing_atsi_0_100",
+            "rsatsi_remote_sensing_atsi_class",
             "simulated_alert",
         ])
         writer.writerow([
@@ -251,6 +262,9 @@ def write_investigation_report(request, aligned, model, source_ranking, uncertai
             round(phosphorus_ratio, 2),
             round(nitrate_ratio, 2),
             risk_score,
+            model["rsatsi"]["predicted_chlorophyll_a_ug_l"],
+            model["rsatsi"]["remote_sensing_atsi_0_100"],
+            model["rsatsi"]["remote_sensing_atsi_class"],
             report["alert"]["status"],
         ])
 
