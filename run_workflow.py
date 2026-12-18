@@ -1,5 +1,8 @@
 """NutriTrace AI: orchestrate the 13 synthetic demonstration nodes."""
+import argparse
+
 from workflow_components import (
+    SCENARIOS,
     NODES,
     investigation_trigger,
     water_quality_data,
@@ -17,14 +20,14 @@ from workflow_components import (
 )
 
 
-def run_workflow(output_dir="outputs"):
+def run_workflow(output_dir="outputs", scenario="elevated"):
     """Run every workflow node in order and return the investigation report."""
-    request = investigation_trigger()
-    water_quality = water_quality_data()
+    request = investigation_trigger(scenario)
+    water_quality = water_quality_data(scenario)
     satellite = satellite_imagery()
     rainfall = rainfall_data()
     streamflow = streamflow_data()
-    land_use = land_use_agriculture()
+    land_use = land_use_agriculture(scenario)
     terrain = watershed_terrain()
     aligned = align_inputs(
         request, water_quality, satellite, rainfall, streamflow, land_use, terrain
@@ -38,5 +41,16 @@ def run_workflow(output_dir="outputs"):
     )
 
 
+def main():
+    parser = argparse.ArgumentParser(description="Synthetic NutriTrace AI demo")
+    parser.add_argument("--scenario", choices=SCENARIOS, default="elevated")
+    parser.add_argument("--output-dir", default="outputs")
+    args = parser.parse_args()
+    try:
+        run_workflow(args.output_dir, args.scenario)
+    except ValueError as error:
+        parser.exit(2, f"DATA QUALITY ERROR: {error}\n")
+
+
 if __name__ == "__main__":
-    run_workflow()
+    main()

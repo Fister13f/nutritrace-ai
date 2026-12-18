@@ -37,6 +37,18 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run NutriTrace synthetic workflow
         run: python run_workflow.py
+      - name: Run normal and alternative land-use scenarios
+        run: |
+          python run_workflow.py --scenario normal --output-dir outputs/normal
+          python run_workflow.py --scenario urban_context --output-dir outputs/urban_context
+      - name: Confirm invalid data fail closed
+        run: |
+          set +e
+          python run_workflow.py --scenario invalid_data --output-dir outputs/invalid_data
+          result=$?
+          set -e
+          test "$result" -eq 2
+          test ! -f outputs/invalid_data/nutritrace_demo_report.json
       - name: Verify actual synthetic model results in report
         run: |
           python - <<'PY'
@@ -51,7 +63,15 @@ jobs:
           assert model["rsatsi"]["field_validated"] is False
           assert report["alert"]["sent_to_external_agency"] is False
           assert Path("outputs/rsatsi/synthetic_model_input.csv").is_file()
-          print("Verified report contains real RSATSIModel execution on synthetic inputs")
+          normal = json.loads(Path("outputs/normal/nutritrace_demo_report.json").read_text())
+          urban = json.loads(Path("outputs/urban_context/nutritrace_demo_report.json").read_text())
+          assert normal["alert"]["status"] == "NO SIMULATED ANOMALY"
+          assert urban["source_screening"][0]["category"] == "Urban runoff"
+          for case in (report, normal, urban):
+              assert case["model_assessment"]["trained_model_used"] is True
+              assert 0 <= case["model_assessment"]["rsatsi"]["remote_sensing_atsi_0_100"] <= 100
+              assert case["alert"]["sent_to_external_agency"] is False
+          print("Verified three real-model synthetic reports and invalid-data rejection")
           PY
       - name: Upload investigation reports
         uses: actions/upload-artifact@v4

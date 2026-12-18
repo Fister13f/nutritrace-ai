@@ -25,9 +25,15 @@ NODES = [
 
 
 
-def investigation_trigger():
+SCENARIOS = ("elevated", "normal", "urban_context", "invalid_data")
+
+
+def investigation_trigger(scenario="elevated"):
     """N01: predefined investigation request."""
+    if scenario not in SCENARIOS:
+        raise ValueError(f"Unknown synthetic scenario: {scenario}")
     request = {
+        "scenario": scenario,
         "waterbody_id": "OWASCO-INLET-DEMO",
         "latitude": 42.71,
         "longitude": -76.42,
@@ -36,7 +42,7 @@ def investigation_trigger():
     return request
 
 
-def water_quality_data():
+def water_quality_data(scenario="elevated"):
     """N02: synthetic water-quality measurements."""
     water_quality = {
         "baseline_phosphorus_mg_l": 0.035,
@@ -46,6 +52,12 @@ def water_quality_data():
         "chlorophyll_a_ug_l": 22.0,
         "salinity_psu": 0.2,
     }
+    if scenario == "normal":
+        water_quality.update(current_phosphorus_mg_l=0.039,
+                             current_nitrate_mg_l=1.3,
+                             chlorophyll_a_ug_l=12.5)
+    elif scenario == "invalid_data":
+        water_quality["baseline_phosphorus_mg_l"] = 0.0
     return water_quality
 
 
@@ -78,13 +90,15 @@ def streamflow_data():
     return streamflow
 
 
-def land_use_agriculture():
+def land_use_agriculture(scenario="elevated"):
     """N06: hypothetical land-use classifications."""
     land_use = {
         "agriculture_pct": 60,
         "urban_pct": 10,
         "forest_and_other_pct": 30,
     }
+    if scenario == "urban_context":
+        land_use = {"agriculture_pct": 15, "urban_pct": 70, "forest_and_other_pct": 15}
     return land_use
 
 
@@ -109,15 +123,35 @@ def align_inputs(request, water_quality, satellite, rainfall, streamflow, land_u
         "terrain": terrain,
     }
 
-    assert sum(land_use.values()) == 100
-    assert all(
-        math.isfinite(x) and x >= 0
-        for x in [
-            water_quality["current_phosphorus_mg_l"],
-            water_quality["baseline_phosphorus_mg_l"],
-            streamflow["current_m3_s"],
-        ]
-    )
+    def finite_nonnegative(value, field):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"Invalid or missing {field}: expected a finite nonnegative number")
+
+    for key in ("baseline_phosphorus_mg_l", "current_phosphorus_mg_l",
+                "baseline_nitrate_mg_l", "current_nitrate_mg_l",
+                "chlorophyll_a_ug_l", "salinity_psu"):
+        finite_nonnegative(water_quality.get(key), key)
+    for key in ("baseline_phosphorus_mg_l", "baseline_nitrate_mg_l"):
+        if water_quality[key] == 0:
+            raise ValueError(f"{key} must be greater than zero for the ratio screen")
+    for key in ("baseline_m3_s", "current_m3_s"):
+        finite_nonnegative(streamflow.get(key), key)
+    bands = satellite.get("reflectance_bands", [])
+    if len(bands) != 11:
+        raise ValueError("Exactly eleven reflectance bands are required")
+    for x in bands:
+        finite_nonnegative(x, "reflectance band")
+    rain = rainfall.get("daily_mm", [])
+    if not rain:
+        raise ValueError("Rainfall series cannot be empty")
+    for x in rain:
+        finite_nonnegative(x, "rainfall")
+    for key in ("agriculture_pct", "urban_pct", "forest_and_other_pct"):
+        finite_nonnegative(land_use.get(key), key)
+    if not math.isclose(sum(land_use.values()), 100):
+        raise ValueError("Land-use percentages must total 100")
+    for key in ("drainage_area_km2", "mean_slope_pct"):
+        finite_nonnegative(terrain.get(key), key)
     return aligned
 
 
